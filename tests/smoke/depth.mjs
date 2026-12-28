@@ -110,8 +110,8 @@ export async function depth(bin, check, { stack = 6144 } = {}) {
     check(`depth: ${name}`, alive && got.length > 0 && !bad.length, bad.join('; ') + (alive ? '' : ` the process ended ${JSON.stringify(end)}`) + (bad.length || !alive ? ' ' + log.slice(-300) : ''));
   };
   await Promise.all([
-    (async () => { const r = await once('eval', `${base}/deep`, '--script', EXPRESSION); let got = r.out.trim(); try { got = JSON.parse(got); } catch {} check('depth: command line', got === want, `${got.slice(0, 400)} exit ${r.code} ${r.sig ?? ''} ${r.err.slice(-300)}`); })(),
-    (async () => { const file = path.join(os.tmpdir(), `depth-${process.pid}.png`), r = await once('screenshot', `${base}/deep`, '-o', file); const size = fs.existsSync(file) ? fs.statSync(file).size : 0; fs.rmSync(file, { force: true }); check('depth: a picture', r.code === 0 && size > 0, `exit ${r.code} ${r.sig ?? ''} ${r.err.slice(-300)}`); })(),
+    (async () => { const r = await once('eval', `${base}/deep`, '--allow-private-networks', '--script', EXPRESSION); let got = r.out.trim(); try { got = JSON.parse(got); } catch {} check('depth: command line', got === want, `${got.slice(0, 400)} exit ${r.code} ${r.sig ?? ''} ${r.err.slice(-300)}`); })(),
+    (async () => { const file = path.join(os.tmpdir(), `depth-${process.pid}.png`), r = await once('screenshot', `${base}/deep`, '--allow-private-networks', '-o', file); const size = fs.existsSync(file) ? fs.statSync(file).size : 0; fs.rmSync(file, { force: true }); check('depth: a picture', r.code === 0 && size > 0, `exit ${r.code} ${r.sig ?? ''} ${r.err.slice(-300)}`); })(),
     mode('serve', ['serve', '--host', '127.0.0.1', '--allow-private-networks'], async (at) => {
       const ask = async (url, script) => { const r = await json(`${at}/v1/evaluate`, { url, script, json: true }); return r.data ?? JSON.stringify(r); };
       return [['deep page', await ask(`${base}/deep`, EXPRESSION), want], ["a caller's script", await ask(`${base}/next`, OWN), 'RangeErrortrue'], ['the next page', await ask(`${base}/next`, 'document.title'), 'next']];
