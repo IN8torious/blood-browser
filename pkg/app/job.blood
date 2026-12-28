@@ -120,8 +120,11 @@ pub struct Job {
     pub browser_proxy: bool = false
     pub host_rules: str = ""
     pub insecure: bool = false
-    pub allow_private: bool = true
-    pub allow_file: bool = true
+    // N8 hardening: was true/true. Public-page runs must not reach loopback,
+    // LAN or cloud-metadata addresses, or local files, unless a caller that
+    // owns that decision (serve/CDP config) explicitly enables it.
+    pub allow_private: bool = false
+    pub allow_file: bool = false
     pub http2: bool = true
     /// Request types not to load: "image", "font", "style", "script", "media".
     pub block: Vec<str> = []
