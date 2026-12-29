@@ -43,11 +43,13 @@ pub enum Versions { Both, Only12, Only13 }
 
 @derive(Copy)
 pub struct Options {
-    /// Skip chain, time and name validation. Still require proof of key possession.
+    /// Ignored in this fork: Client.new forces it false. Certificate chain,
+    /// time and name validation always run.
     pub insecure: bool = false
     pub versions: Versions = .Both
-    /// Cache session tickets per host. Disabled if insecure.
-    pub resume: bool = true
+    /// Cache session tickets per host. N8 hardening: off by default; the cache
+    /// is keyed by hostname only, so resumption links profiles/contexts.
+    pub resume: bool = false
 }
 
 @derive(Copy, Eq, Show)
@@ -121,6 +123,13 @@ pub struct Client {
 }
 
 pub fn Client.new(move roots: tls.TrustStore, move options: Options) -> Client {
+    // N8 hardening: certificate verification cannot be disabled in this fork.
+    // Every entry point (CLI --insecure, CDP/WebDriver/BiDi acceptInsecureCerts,
+    // HTTP API) funnels through here, so forcing it off here covers them all.
+    // There is deliberately no unchecked variant: Blood test files cannot
+    // call package-private functions (the workspace check rejects it), and a
+    // public one would reopen the bypass this fork exists to close.
+    options.insecure = false
     Client { options, roots, extra: [], tickets: [] }
 }
 

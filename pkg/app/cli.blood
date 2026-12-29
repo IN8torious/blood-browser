@@ -120,6 +120,8 @@ priv fn page_spec_with_intro(move intro: str) -> cli.Spec {
     option(mut s, "proxy", "", "HTTP(S) or SOCKS5 proxy URL")
     option(mut s, "no-proxy", "", "Comma-separated hosts to bypass proxy")
     flag(mut s, "insecure", "Skip TLS certificate verification")
+    flag(mut s, "allow-private-networks", "Allow loopback, private and other non-public destinations (off by default)")
+    flag(mut s, "allow-local-files", "Allow file: URLs and local file subresources (off by default)")
     flag(mut s, "no-javascript", "Disable page scripts")
     flag(mut s, "dark", "Prefer dark mode")
     option(mut s, "block-hosts", "", "Hosts not to contact, subdomains included: ads.example,stats.example (repeatable)")
@@ -238,6 +240,10 @@ priv fn batch(what: What, m: cli.Matches) -> Batch needs { std.sys.Fs, std.sys.S
     }
     if has(m, "block") { set_field(mut r, "block", .Str(std.text.join(values(m, "block"), ",")), true)? }
     if has(m, "block-hosts") { set_field(mut r, "block_hosts", .Str(std.text.join(values(m, "block-hosts"), ",")), true)? }
+    // N8 hardening: private destinations and local files are explicit opt-ins
+    // on the page CLI, matching serve/agent/mcp. Defaults stay off (job.blood).
+    r.job.allow_private = has(m, "allow-private-networks")
+    r.job.allow_file = has(m, "allow-local-files")
     r.job.links = !has(m, "no-links")
     r.job.images = !has(m, "no-images")
     r.job.scripts = !has(m, "no-javascript")
@@ -390,7 +396,7 @@ priv fn chrome_network(args: Vec<str>) -> CdpPageConfig fails { ApiError } {
         let a = args[i].clone()
         i += 1
         let name = base.own(a[..a.find("=") ?? a.len()])
-        let network = name is "--user-agent" | "--proxy-server" | "--no-proxy-server" | "--proxy-bypass-list" | "--host-resolver-rules" | "--ignore-certificate-errors"
+        let network = name is "--user-agent" | "--proxy-server" | "--no-proxy-server" | "--proxy-bypass-list" | "--host-resolver-rules" | "--ignore-certificate-errors" | "--allow-private-networks" | "--allow-local-files"
         if network { kept.push(a.clone()) }
         if launch_takes_value(a) && i < args.len() {
             if network { kept.push(args[i].clone()) }
@@ -398,6 +404,11 @@ priv fn chrome_network(args: Vec<str>) -> CdpPageConfig fails { ApiError } {
         }
     }
     let c = cdp_config(kept, "")?
+    // N8 hardening: cdp_config defaults private/files on for a tokenless local
+    // server; a one-shot Chrome-style PDF keeps them off unless the launch
+    // explicitly opted in, matching the page CLI.
+    c.page.private_networks = kept.contains("--allow-private-networks")
+    c.page.files = kept.contains("--allow-local-files")
     c.page.clone()
 }
 

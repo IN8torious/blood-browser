@@ -150,7 +150,7 @@ priv struct Suite {
 }
 
 /// In the order offered.
-priv const SUITES: [Suite; 11] = [
+priv const SUITES: [Suite; 9] = [
     Suite { code: 0x1301, v13: true, aead: .Aes128Gcm, hash: .Sha256, ecdsa: false },
     Suite { code: 0x1302, v13: true, aead: .Aes256Gcm, hash: .Sha384, ecdsa: false },
     Suite { code: 0x1303, v13: true, aead: .ChaCha20Poly1305, hash: .Sha256, ecdsa: false },
@@ -160,8 +160,10 @@ priv const SUITES: [Suite; 11] = [
     Suite { code: 0xc030, v13: false, aead: .Aes256Gcm, hash: .Sha384, ecdsa: false },
     Suite { code: 0xcca9, v13: false, aead: .ChaCha20Poly1305, hash: .Sha256, ecdsa: true },
     Suite { code: 0xcca8, v13: false, aead: .ChaCha20Poly1305, hash: .Sha256, ecdsa: false },
-    Suite { code: 0x009c, v13: false, aead: .Aes128Gcm, hash: .Sha256, ecdsa: false, sealed: true },
-    Suite { code: 0x009d, v13: false, aead: .Aes256Gcm, hash: .Sha384, ecdsa: false, sealed: true },
+    // N8 hardening: TLS_RSA_WITH_AES_128_GCM_SHA256 (0x009c) and
+    // TLS_RSA_WITH_AES_256_GCM_SHA384 (0x009d) removed. RSA key transport has
+    // no forward secrecy and its encryption was not constant-time. A server
+    // choosing an unoffered suite is rejected in hello.blood (suite_at).
 ]
 
 priv fn suite_at(code: u16, v13: bool) -> Option<u64> {
@@ -179,8 +181,6 @@ priv fn suite_name(code: u16) -> str {
         0xc02c => "TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384"
         0xc030 => "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384"
         0xcca9 => "TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256"
-        0x009c => "TLS_RSA_WITH_AES_128_GCM_SHA256"
-        0x009d => "TLS_RSA_WITH_AES_256_GCM_SHA384"
         0xcca8 => "TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256"
         _ => ""
     }

@@ -349,8 +349,8 @@ pub struct Config {
     /// The Windows CLI implements the bounded system root lookup helper.
     pub windows_roots: bool = false
     /// Allow loopback, private, link-local and other non-public addresses.
-    pub allow_private: bool = true
-    pub allow_file: bool = true
+    pub allow_private: bool = false
+    pub allow_file: bool = false
     pub http2: bool = true
     pub block: Vec<Dest> = []
     pub block_hosts: Vec<str> = []

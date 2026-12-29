@@ -65,15 +65,17 @@ let pass = 0, fail = 0;
 const check = (name, ok, detail = '') => { ok ? pass++ : fail++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok ? '' : `  ${String(detail).slice(0, 600)}`}`); };
 
 async function page(kind, url, linkBase) {
-  const md = await run('markdown', url), t = md.out.toString();
+  // N8 hardening: private/file access is off by default; fixtures opt in explicitly.
+  const access = kind === 'file' ? '--allow-local-files' : '--allow-private-networks';
+  const md = await run('markdown', url, access), t = md.out.toString();
   check(`${kind}: markdown exits 0`, md.code === 0, md.err || md.signal);
   check(`${kind}: heading`, /^# Hello, smoke$/m.test(t), t);
   check(`${kind}: emphasis and absolute link`, t.includes(`One **bold** word and [a link](${linkBase}next?a=1).`), t);
   check(`${kind}: hidden text left out`, md.code === 0 && !t.includes('should not see'), t);
   check(`${kind}: list`, /^[-*] first\n[-*] second/m.test(t), t);
-  const html = await run('html', url);
+  const html = await run('html', url, access);
   check(`${kind}: html`, html.code === 0 && html.out.toString().includes('<div id="box"></div>'), html.err);
-  const shot = await run('screenshot', url, '--viewport', '640x480');
+  const shot = await run('screenshot', url, access, '--viewport', '640x480');
   check(`${kind}: screenshot exits 0`, shot.code === 0, shot.err || shot.signal);
   try {
     const img = decode(shot.out), at = (x, y) => [...img.data.subarray((y * img.w + x) * 4, (y * img.w + x) * 4 + 4)].join();
@@ -104,34 +106,34 @@ for (const [command, options, ok] of [
   ['text', ['--selector','h1'], s => s.trim() === 'Story'],
   ['markdown', ['--selector','h1'], s => s.trim() === '# Story'],
 ]) {
-  const r = await run(command, base, '--html', fixture, ...options);
+  const r = await run(command, base, '--allow-private-networks', '--html', fixture, ...options);
   let good = false;
   try { good = r.code === 0 && ok(r.out.toString()); } catch {}
   check([command,...options].join(' '), good, r.err || r.out);
 }
 const pdf = path.join(dir, 'chrome.pdf'), agents = [];
 server.on('request', (req) => agents.push(req.headers['user-agent']));
-const chrome = ['--headless', '--user-agent=Smoke/1', '--proxy-server=http://127.0.0.1:1', `--print-to-pdf=${pdf}`, `${base}/dir/page.html`];
+const chrome = ['--headless', '--allow-private-networks', '--user-agent=Smoke/1', '--proxy-server=http://127.0.0.1:1', `--print-to-pdf=${pdf}`, `${base}/dir/page.html`];
 const proxied = await run('--proxy-bypass-list=<-loopback>', ...chrome), leaked = agents.length || fs.existsSync(pdf);
 const direct = await run(...chrome);
 check("Chrome's PDF command line keeps its network flags", proxied.code === 4 && !leaked && direct.code === 0 && fs.existsSync(pdf) && agents[0] === 'Smoke/1', `${proxied.code} ${direct.code} ${agents} ${proxied.err} ${direct.err}`);
-const missing = await run('markdown', `${base}/nowhere`), refused = await run('markdown', 'http://127.0.0.1:1/');
+const missing = await run('markdown', `${base}/nowhere`, '--allow-private-networks'), refused = await run('markdown', 'http://127.0.0.1:1/', '--allow-private-networks');
 check('a 404 page still renders', missing.code === 0 && /^no$/m.test(missing.out.toString()), missing.out + missing.err);
 check('a refused connection is an error', refused.code > 0 && refused.err.length > 0, refused.code);
 if (process.argv.includes('--js')) {
-  const t = (await run('markdown', `${base}/js`)).out.toString();
+  const t = (await run('markdown', `${base}/js`, '--allow-private-networks')).out.toString();
   check('js: innerHTML from a promise', /^## Scripted$/m.test(t) && t.includes('item 2') && !t.includes('loading'), t);
-  check('js: timer before networkidle', (await run('markdown', `${base}/js`, '--wait-until', 'networkidle')).out.toString().includes('from a timer'));
-  const v = await run('eval', `${base}/js`, '--script', 'document.title + document.querySelectorAll("li").length');
+  check('js: timer before networkidle', (await run('markdown', `${base}/js`, '--allow-private-networks', '--wait-until', 'networkidle')).out.toString().includes('from a timer'));
+  const v = await run('eval', `${base}/js`, '--allow-private-networks', '--script', 'document.title + document.querySelectorAll("li").length');
   check('js: eval', v.out.toString().trim() === '"After3"', v.out + v.err);
-  const leaf = await run('eval', `${base}/js`, '--script', `let add=(a,b)=>a+b, sub=(a,b)=>a-b; [add(2,3),sub(2,3),add(2147483647,1),sub(-2147483648,1),add(1.5,2),add('x',2),[1,2147483647,1.5,'x'].map(x=>x+1).join(','),[-2147483648,1].map(x=>x-1).join(',')].join('|')`);
+  const leaf = await run('eval', `${base}/js`, '--allow-private-networks', '--script', `let add=(a,b)=>a+b, sub=(a,b)=>a-b; [add(2,3),sub(2,3),add(2147483647,1),sub(-2147483648,1),add(1.5,2),add('x',2),[1,2147483647,1.5,'x'].map(x=>x+1).join(','),[-2147483648,1].map(x=>x-1).join(',')].join('|')`);
   check('js: numeric leaf add/sub, overflow, doubles and fallback', leaf.out.toString().trim() === '"5|-1|2147483648|-2147483649|3.5|x2|2,2147483648,2.5,x1|-2147483649,0"', leaf.out + leaf.err);
-  const h = (await run('text', `${base}/hung`, '--timeout-ms', '1500')).out.toString();
-check('js: a text page wraps its lines whatever policy came with it', (await run('eval', `${base}/text`, '--script', 'getComputedStyle(document.querySelector("pre")).whiteSpace+(document.documentElement.scrollWidth<=innerWidth)')).out.toString().trim() === '"pre-wraptrue"');
-  check('js: the character set of a script, and one that an observer switches off', (await run('eval', `${base}/kinds`, '--script', 'r.join()')).out.toString().trim() === '"1,2,2,end"');
+  const h = (await run('text', `${base}/hung`, '--allow-private-networks', '--timeout-ms', '1500')).out.toString();
+check('js: a text page wraps its lines whatever policy came with it', (await run('eval', `${base}/text`, '--allow-private-networks', '--script', 'getComputedStyle(document.querySelector("pre")).whiteSpace+(document.documentElement.scrollWidth<=innerWidth)')).out.toString().trim() === '"pre-wraptrue"');
+  check('js: the character set of a script, and one that an observer switches off', (await run('eval', `${base}/kinds`, '--allow-private-networks', '--script', 'r.join()')).out.toString().trim() === '"1,2,2,end"');
     check('js: when time is up the rest of the document is still read, without its scripts', h.includes('Content') && h.includes('end') && !h.includes('ran'), h);
   for (let i = 0; i < LATE.length; i++) {
-    const r = await run('eval', `${base}/late${i}`, '--script', 'getComputedStyle(document.body).backgroundColor');
+    const r = await run('eval', `${base}/late${i}`, '--allow-private-networks', '--script', 'getComputedStyle(document.body).backgroundColor');
     check(`js: a style applied by its preload's load event, ${i + 1}`, r.out.toString().trim() === '"rgb(1, 2, 3)"', r.out + r.err);
   }
 }

@@ -8,6 +8,9 @@ test "page options and parallel URLs" {
         assert b.job.dark && !b.job.scripts && b.job.width == 300 && b.job.height == 200 && b.job.scale == 2.0
         assert b.job.headers[0].name == "A" && b.job.cookies[0].value == "c=d; Path=/" && b.job.timeout_ms == 120
         assert b.job.block == ["image","font"]
+        assert !b.job.allow_private && !b.job.allow_file
+        let local = batch(.Markdown, cli.matches(page_spec(), ["localhost:3000", "--allow-private-networks", "--allow-local-files"])?)?
+        assert local.job.allow_private && local.job.allow_file
     }
 }
 

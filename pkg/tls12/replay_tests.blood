@@ -11,7 +11,10 @@ priv fn recordings() -> Vec<Recording> {
         Recording { first: REC_RSA12_1, second: REC_RSA12_2, v13: false, suite: "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256", group: "x25519", alpn: "http/1.1" },
         Recording { first: REC_EC12_1, second: REC_EC12_2, v13: false, suite: "TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384", group: "secp384r1", alpn: "" },
         Recording { first: REC_CHACHA12_1, second: REC_CHACHA12_2, v13: false, suite: "TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256", group: "secp256r1", alpn: "" },
-        Recording { first: REC_SEALED12_1, second: REC_SEALED12_2, v13: false, suite: "TLS_RSA_WITH_AES_256_GCM_SHA384", group: "", alpn: "" },
+        // REC_SEALED12_* is deliberately absent: it encodes
+        // TLS_RSA_WITH_AES_256_GCM_SHA384 (0x009d, RSA key transport), which
+        // the N8 hardening removed from the offered suites. A server choosing
+        // it is now rejected — see the dedicated test below.
         Recording { first: REC_RSA13_1, second: REC_RSA13_2, v13: true, suite: "TLS_AES_128_GCM_SHA256", group: "x25519", alpn: "http/1.1" },
         Recording { first: REC_RETRY13_1, second: REC_RETRY13_2, v13: true, suite: "TLS_AES_256_GCM_SHA384", group: "secp256r1", alpn: "" },
     ]
@@ -127,7 +130,7 @@ priv fn header_version(b: Vec<u8>, at: u64) -> bool {
     false
 }
 
-test "certificate checks can be turned off, and only then" {
+test "certificate checks cannot be turned off through the public constructor" {
     for r in recordings() {
         let wire = std.bytes.Bytes.new()
         let plain = std.bytes.Bytes.new()
@@ -136,11 +139,31 @@ test "certificate checks can be turned off, and only then" {
         assert c.receive(mut strict, unhex(r.first), mut plain, mut wire) is .Failed
         assert c.error().kind is .UnknownIssuer && c.error().kind.is_certificate()
         assert plain.len() == 0
-        let loose = Client.new(tls.TrustStore.new(), Options { insecure: true })
-        let d = test_conn(mut loose, 1, mut wire)
-        assert d.receive(mut loose, unhex(r.first), mut plain, mut wire) is .Closed
-        assert plain.len() > 0
+        // N8 hardening: requesting insecure mode changes nothing. The public
+        // constructor forces verification back on, so the same untrusted
+        // chain is rejected in exactly the same way.
+        let gated = Client.new(tls.TrustStore.new(), Options { insecure: true })
+        let d = test_conn(mut gated, 1, mut wire)
+        assert d.receive(mut gated, unhex(r.first), mut plain, mut wire) is .Failed
+        assert d.error().kind is .UnknownIssuer && d.error().kind.is_certificate()
+        assert plain.len() == 0
     }
+}
+
+test "a server that chooses a removed RSA key-transport suite is rejected" {
+    // REC_SEALED12_1's ServerHello chooses TLS_RSA_WITH_AES_256_GCM_SHA384
+    // (0x009d). The N8 hardening no longer offers RSA key transport, so the
+    // handshake must fail at the ServerHello instead of completing.
+    let cl = test_client(Options {})
+    let wire = std.bytes.Bytes.new()
+    let plain = std.bytes.Bytes.new()
+    let c = test_conn(mut cl, 1, mut wire)
+    assert c.receive(mut cl, unhex(REC_SEALED12_1), mut plain, mut wire) is .Failed
+    assert plain.len() == 0
+    // The resumed variant of the same recording chooses it too.
+    let d = test_conn(mut cl, 2, mut wire)
+    assert d.receive(mut cl, unhex(REC_SEALED12_2), mut plain, mut wire) is .Failed
+    assert plain.len() == 0
 }
 
 test "the server Finished gates application writes and ticket caching even with ALPN" {
@@ -159,12 +182,15 @@ test "the server Finished gates application writes and ticket caching even with 
 }
 
 test "insecure connections cannot seed the verified ticket cache or skip possession checks" {
+    // N8 hardening: the public constructor forces verification even when
+    // insecure mode is requested, so a would-be insecure client can neither
+    // complete these handshakes nor seed the verified ticket cache.
     let cl = Client.new(tls.TrustStore.new(), Options { insecure: true })
     let plain = std.bytes.Bytes.new()
     let wire = std.bytes.Bytes.new()
     for r in recordings() {
         let c = test_conn(mut cl, 1, mut wire)
-        assert c.receive(mut cl, unhex(r.first), mut plain, mut wire) is .Closed
+        assert c.receive(mut cl, unhex(r.first), mut plain, mut wire) is .Failed
         assert !c.has_ticket(cl)
     }
     let c = test_conn(mut cl, 1, mut wire)
