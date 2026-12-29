@@ -12,7 +12,10 @@ CASES = [
     ("RSA12", ["-tls1_2", *m.chain("rsaleaf"), "-cipher", "ECDHE-RSA-AES128-GCM-SHA256", "-groups", "X25519", "-alpn", "http/1.1"]),
     ("EC12", ["-tls1_2", *m.chain("p384leaf"), "-cipher", "ECDHE-ECDSA-AES256-GCM-SHA384", "-groups", "P-384", "-verify", "1"]),
     ("CHACHA12", ["-tls1_2", *m.chain("p256leaf"), "-cipher", "ECDHE-ECDSA-CHACHA20-POLY1305", "-groups", "P-256"]),
-    ("SEALED12", ["-tls1_2", *m.chain("rsaleaf"), "-cipher", "AES256-GCM-SHA384"]),
+    # SEALED12 (TLS_RSA_WITH_AES_256_GCM_SHA384, RSA key transport) was dropped
+    # in the N8 hardening: the client no longer offers that suite, so there is
+    # nothing to record. Its old fixture stays in recorded_tests.blood only as
+    # the input to the rejection test in replay_tests.blood.
     ("RSA13", ["-tls1_3", *m.chain("rsaleaf"), "-ciphersuites", "TLS_AES_128_GCM_SHA256", "-groups", "X25519", "-alpn", "http/1.1"]),
     ("RETRY13", ["-tls1_3", *m.chain("p256leaf"), "-ciphersuites", "TLS_AES_256_GCM_SHA384", "-groups", "P-256"]),
 ]

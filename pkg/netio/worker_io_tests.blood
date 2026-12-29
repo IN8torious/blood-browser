@@ -4,7 +4,9 @@ test "transport reuse dies at a proxy, verifier, user header or network policy b
     let c = Config {}
     assert reusable_policy(c,c)
     assert !reusable_policy(c,Config {insecure:true})
-    assert !reusable_policy(c,Config {allow_private:false})
+    // N8 hardening flipped the allow_private default to false, so the differing
+    // value that must break reuse is now `true`.
+    assert !reusable_policy(c,Config {allow_private:true})
     assert !reusable_policy(c,Config {http2:false})
     assert !reusable_policy(c,Config {headers:[Header {name:"x",value:"1"}]})
 }
