@@ -168,6 +168,10 @@ test "a server that chooses a removed RSA key-transport suite is rejected" {
     let c = test_conn(mut cl, 1, mut wire)
     assert c.receive(mut cl, unhex(REC_SEALED12_1), mut plain, mut wire) is .Failed
     assert plain.len() == 0
+    // The resumed variant of the same recording chooses it too.
+    let d = test_conn(mut cl, 2, mut wire)
+    assert d.receive(mut cl, unhex(REC_SEALED12_2), mut plain, mut wire) is .Failed
+    assert plain.len() == 0
 }
 
 test "the server Finished gates application writes and ticket caching even with ALPN" {
