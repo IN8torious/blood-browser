@@ -32,8 +32,7 @@ priv fn test_client(move options: Options) -> Client {
     try { roots.insert_der(unhex(REC_ROOT))? } catch { _ => assert false }
     // Resumption is opt-in since the N8 hardening changed the default; these
     // tests are about resumption, so they ask for it explicitly.
-    if !options.insecure && !options.resume { options.resume = true }
-    Client.new(move roots, move options)
+    Client.new(move roots, Options { insecure: options.insecure, versions: options.versions, resume: true })
 }
 
 /// A connection with the fixed random bytes of recording number `n` (from 1).
