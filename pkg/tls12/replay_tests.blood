@@ -130,7 +130,7 @@ priv fn header_version(b: Vec<u8>, at: u64) -> bool {
     false
 }
 
-test "certificate checks can be turned off, and only then" {
+test "certificate checks cannot be turned off through the public constructor" {
     for r in recordings() {
         let wire = std.bytes.Bytes.new()
         let plain = std.bytes.Bytes.new()
@@ -139,10 +139,14 @@ test "certificate checks can be turned off, and only then" {
         assert c.receive(mut strict, unhex(r.first), mut plain, mut wire) is .Failed
         assert c.error().kind is .UnknownIssuer && c.error().kind.is_certificate()
         assert plain.len() == 0
-        let loose = Client.new(tls.TrustStore.new(), Options { insecure: true })
-        let d = test_conn(mut loose, 1, mut wire)
-        assert d.receive(mut loose, unhex(r.first), mut plain, mut wire) is .Closed
-        assert plain.len() > 0
+        // N8 hardening: requesting insecure mode changes nothing. The public
+        // constructor forces verification back on, so the same untrusted
+        // chain is rejected in exactly the same way.
+        let gated = Client.new(tls.TrustStore.new(), Options { insecure: true })
+        let d = test_conn(mut gated, 1, mut wire)
+        assert d.receive(mut gated, unhex(r.first), mut plain, mut wire) is .Failed
+        assert d.error().kind is .UnknownIssuer && d.error().kind.is_certificate()
+        assert plain.len() == 0
     }
 }
 
@@ -178,14 +182,15 @@ test "the server Finished gates application writes and ticket caching even with 
 }
 
 test "insecure connections cannot seed the verified ticket cache or skip possession checks" {
-    // Built through the package-private constructor: the public one now
-    // refuses insecure mode (see the certificate test).
-    let cl = Client.new_unchecked(tls.TrustStore.new(), Options { insecure: true })
+    // N8 hardening: the public constructor forces verification even when
+    // insecure mode is requested, so a would-be insecure client can neither
+    // complete these handshakes nor seed the verified ticket cache.
+    let cl = Client.new(tls.TrustStore.new(), Options { insecure: true })
     let plain = std.bytes.Bytes.new()
     let wire = std.bytes.Bytes.new()
     for r in recordings() {
         let c = test_conn(mut cl, 1, mut wire)
-        assert c.receive(mut cl, unhex(r.first), mut plain, mut wire) is .Closed
+        assert c.receive(mut cl, unhex(r.first), mut plain, mut wire) is .Failed
         assert !c.has_ticket(cl)
     }
     let c = test_conn(mut cl, 1, mut wire)

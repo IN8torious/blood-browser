@@ -126,17 +126,10 @@ pub fn Client.new(move roots: tls.TrustStore, move options: Options) -> Client {
     // N8 hardening: certificate verification cannot be disabled in this fork.
     // Every entry point (CLI --insecure, CDP/WebDriver/BiDi acceptInsecureCerts,
     // HTTP API) funnels through here, so forcing it off here covers them all.
+    // There is deliberately no unchecked variant: Blood test files cannot
+    // call package-private functions (the workspace check rejects it), and a
+    // public one would reopen the bypass this fork exists to close.
     options.insecure = false
-    Client.new_unchecked(move roots, move options)
-}
-
-/// Package-private escape hatch for this package's own tests: builds a Client
-/// exactly as asked, without the public constructor's verification gate. The
-/// insecure code path still has to exist (ticket-cache isolation and key
-/// possession checks are defined in terms of it) and the tests must be able
-/// to reach it; production callers cannot — `Client.new` is the only public
-/// door and it forces verification on.
-priv fn Client.new_unchecked(move roots: tls.TrustStore, move options: Options) -> Client {
     Client { options, roots, extra: [], tickets: [] }
 }
 
