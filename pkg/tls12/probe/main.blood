@@ -84,9 +84,7 @@ priv fn run(a: Args) -> u8 needs { std.sys.Fs, std.sys.Net, std.sys.Dns, std.sys
     let t0 = std.sys.Clock.now()
     let roots = if a.ca.is_empty() { tls.TrustStore.system()? } else { tls.TrustStore.from_pem(std.sys.Fs.read(a.ca)?)? }
     let load = std.sys.Clock.now() - t0
-    // Recording mode exists to produce the resumption fixtures, and ticket
-    // resumption is opt-in since the N8 hardening; ask for it there only.
-    let client = tls12.Client.new(move roots, tls12.Options { insecure: a.insecure, versions: a.versions, resume: !a.record.is_empty() })
+    let client = tls12.Client.new(move roots, tls12.Options { insecure: a.insecure, versions: a.versions })
     if !a.extra.is_empty() { let _ = client.add_intermediate(std.sys.Fs.read(a.extra)?) }
     let addr = if a.connect.is_empty() {
         let found = try { std.sys.Dns.resolve(a.host)? } catch { e => return say("error=dns host=${a.host} detail=$e", 2) }
