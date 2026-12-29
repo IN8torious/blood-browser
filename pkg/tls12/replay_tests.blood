@@ -11,7 +11,10 @@ priv fn recordings() -> Vec<Recording> {
         Recording { first: REC_RSA12_1, second: REC_RSA12_2, v13: false, suite: "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256", group: "x25519", alpn: "http/1.1" },
         Recording { first: REC_EC12_1, second: REC_EC12_2, v13: false, suite: "TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384", group: "secp384r1", alpn: "" },
         Recording { first: REC_CHACHA12_1, second: REC_CHACHA12_2, v13: false, suite: "TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256", group: "secp256r1", alpn: "" },
-        Recording { first: REC_SEALED12_1, second: REC_SEALED12_2, v13: false, suite: "TLS_RSA_WITH_AES_256_GCM_SHA384", group: "", alpn: "" },
+        // REC_SEALED12_* is deliberately absent: it encodes
+        // TLS_RSA_WITH_AES_256_GCM_SHA384 (0x009d, RSA key transport), which
+        // the N8 hardening removed from the offered suites. A server choosing
+        // it is now rejected — see the dedicated test below.
         Recording { first: REC_RSA13_1, second: REC_RSA13_2, v13: true, suite: "TLS_AES_128_GCM_SHA256", group: "x25519", alpn: "http/1.1" },
         Recording { first: REC_RETRY13_1, second: REC_RETRY13_2, v13: true, suite: "TLS_AES_256_GCM_SHA384", group: "secp256r1", alpn: "" },
     ]
@@ -27,6 +30,9 @@ priv fn unhex(s: str) -> Vec<u8> {
 priv fn test_client(move options: Options) -> Client {
     let roots = tls.TrustStore.new()
     try { roots.insert_der(unhex(REC_ROOT))? } catch { _ => assert false }
+    // Resumption is opt-in since the N8 hardening changed the default; these
+    // tests are about resumption, so they ask for it explicitly.
+    if !options.insecure && !options.resume { options.resume = true }
     Client.new(move roots, move options)
 }
 
@@ -143,6 +149,22 @@ test "certificate checks can be turned off, and only then" {
     }
 }
 
+test "a server that chooses a removed RSA key-transport suite is rejected" {
+    // REC_SEALED12_1's ServerHello chooses TLS_RSA_WITH_AES_256_GCM_SHA384
+    // (0x009d). The N8 hardening no longer offers RSA key transport, so the
+    // handshake must fail at the ServerHello instead of completing.
+    let cl = test_client(Options {})
+    let wire = std.bytes.Bytes.new()
+    let plain = std.bytes.Bytes.new()
+    let c = test_conn(mut cl, 1, mut wire)
+    assert c.receive(mut cl, unhex(REC_SEALED12_1), mut plain, mut wire) is .Failed
+    assert plain.len() == 0
+    // The resumed variant of the same recording chooses it too.
+    let d = test_conn(mut cl, 2, mut wire)
+    assert d.receive(mut cl, unhex(REC_SEALED12_2), mut plain, mut wire) is .Failed
+    assert plain.len() == 0
+}
+
 test "the server Finished gates application writes and ticket caching even with ALPN" {
     let cl = test_client(Options {})
     let wire = std.bytes.Bytes.new()
@@ -159,7 +181,9 @@ test "the server Finished gates application writes and ticket caching even with 
 }
 
 test "insecure connections cannot seed the verified ticket cache or skip possession checks" {
-    let cl = Client.new(tls.TrustStore.new(), Options { insecure: true })
+    // Built through the package-private constructor: the public one now
+    // refuses insecure mode (see the certificate test above).
+    let cl = Client.new_unchecked(tls.TrustStore.new(), Options { insecure: true })
     let plain = std.bytes.Bytes.new()
     let wire = std.bytes.Bytes.new()
     for r in recordings() {
