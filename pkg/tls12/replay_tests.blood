@@ -178,7 +178,9 @@ test "the server Finished gates application writes and ticket caching even with 
 }
 
 test "insecure connections cannot seed the verified ticket cache or skip possession checks" {
-    let cl = Client.new(tls.TrustStore.new(), Options { insecure: true })
+    // Built through the package-private constructor: the public one now
+    // refuses insecure mode (see the certificate test).
+    let cl = Client.new_unchecked(tls.TrustStore.new(), Options { insecure: true })
     let plain = std.bytes.Bytes.new()
     let wire = std.bytes.Bytes.new()
     for r in recordings() {
